@@ -35,6 +35,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.smartcampusopshub.server.notification.service.NotificationService;
+import com.smartcampusopshub.server.notification.enums.NotificationType;
+
 import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.List;
@@ -54,6 +57,7 @@ public class TicketService {
     private final TicketMapper ticketMapper;
     private final TicketAttachmentMapper attachmentMapper;
     private final FileStorageService fileStorageService;
+    private final NotificationService notificationService;
 
     private static final int MAX_ATTACHMENTS = 3;
 
@@ -236,6 +240,10 @@ public class TicketService {
         ticket.setStatus(newStatus);
         ticket = ticketRepository.save(ticket);
         log.info("Ticket status updated: id={}, {} -> {}", ticketId, currentStatus, newStatus);
+
+        notificationService.sendNotification(ticket.getReporter(), "Ticket Status Updated",
+                "Your ticket '" + ticket.getTitle() + "' status changed to " + newStatus,
+                NotificationType.TICKET_STATUS_CHANGE, ticket.getId());
 
         return ticketMapper.toDto(ticket);
     }

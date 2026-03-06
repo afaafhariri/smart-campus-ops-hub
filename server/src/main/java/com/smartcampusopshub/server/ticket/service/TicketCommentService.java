@@ -23,6 +23,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.smartcampusopshub.server.notification.service.NotificationService;
+import com.smartcampusopshub.server.notification.enums.NotificationType;
+
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -36,6 +39,7 @@ public class TicketCommentService {
     private final TicketRepository ticketRepository;
     private final UserRepository userRepository;
     private final TicketCommentMapper commentMapper;
+    private final NotificationService notificationService;
 
     @Transactional
     public CommentResponseDto addComment(UUID ticketId, CreateCommentRequestDto request, UserPrincipal principal) {
@@ -53,6 +57,18 @@ public class TicketCommentService {
 
         comment = commentRepository.save(comment);
         log.info("Comment added: ticketId={}, authorId={}", ticketId, principal.getId());
+
+        if (principal.getRole() == Role.ADMIN || principal.getRole() == Role.TECHNICIAN) {
+            if (!ticket.getReporter().getId().equals(principal.getId())) {
+                notificationService.sendNotification(ticket.getReporter(), "New Comment on Ticket",
+                        "A staff member has commented on your ticket: " + ticket.getTitle(),
+                        NotificationType.TICKET_NEW_COMMENT, ticket.getId());
+            }
+        } else if (principal.getRole() == Role.USER && ticket.getAssignee() != null) {
+            notificationService.sendNotification(ticket.getAssignee(), "New Comment on Assigned Ticket",
+                    "User has commented on ticket: " + ticket.getTitle(),
+                    NotificationType.TICKET_NEW_COMMENT, ticket.getId());
+        }
 
         return commentMapper.toDto(comment);
     }
