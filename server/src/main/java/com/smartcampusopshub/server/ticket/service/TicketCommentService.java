@@ -46,6 +46,10 @@ public class TicketCommentService {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
+        if (principal.getRole() == Role.USER && !ticket.getReporter().getId().equals(principal.getId())) {
+            throw new AccessDeniedException("You can only comment on your own tickets");
+        }
+
         User author = userRepository.findById(principal.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", principal.getId()));
 
@@ -116,10 +120,13 @@ public class TicketCommentService {
         log.info("Comment deleted: commentId={}, by userId={}", commentId, principal.getId());
     }
 
-    public PagedResponse<CommentResponseDto> getComments(UUID ticketId, int page, int size) {
-        // Verify ticket exists
-        if (!ticketRepository.existsById(ticketId)) {
-            throw new ResourceNotFoundException("Ticket", "id", ticketId);
+    @Transactional(readOnly = true)
+    public PagedResponse<CommentResponseDto> getComments(UUID ticketId, int page, int size, UserPrincipal principal) {
+        Ticket ticket = ticketRepository.findById(ticketId)
+                .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
+
+        if (principal.getRole() == Role.USER && !ticket.getReporter().getId().equals(principal.getId())) {
+            throw new AccessDeniedException("You can only view comments on your own tickets");
         }
 
         Pageable pageable = PageRequest.of(page, size);

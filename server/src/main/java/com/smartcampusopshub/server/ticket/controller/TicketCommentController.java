@@ -48,8 +48,9 @@ public class TicketCommentController {
     public ResponseEntity<ApiResponse<PagedResponse<CommentResponseDto>>> getComments(
             @PathVariable UUID ticketId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        PagedResponse<CommentResponseDto> response = commentService.getComments(ticketId, page, size);
+            @RequestParam(defaultValue = "20") int size,
+            @CurrentUser UserPrincipal principal) {
+        PagedResponse<CommentResponseDto> response = commentService.getComments(ticketId, page, size, principal);
         return ResponseEntity.ok(ApiResponse.success("Comments retrieved successfully", response));
     }
 
