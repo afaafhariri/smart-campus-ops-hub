@@ -7,3 +7,9 @@ databaseChangeLog:
       file: db/changelog/003-create-ticket-attachments-table.yaml
   - include:
       file: db/changelog/004-create-ticket-comments-table.yaml
+  - include:
+      file: db/changelog/005-create-bookable-resources-table.yaml
+  - include:
+      file: db/changelog/006-create-bookings-table.yaml
+  - include:
+      file: db/changelog/007-create-notifications-table.yaml
