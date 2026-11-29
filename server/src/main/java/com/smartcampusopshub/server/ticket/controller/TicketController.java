@@ -120,8 +120,9 @@ public class TicketController {
     @GetMapping("/{uuid}/attachments/{attachmentId}")
     public ResponseEntity<Resource> downloadAttachment(
             @PathVariable UUID uuid,
-            @PathVariable UUID attachmentId) {
-        Resource resource = ticketService.downloadAttachment(uuid, attachmentId);
+            @PathVariable UUID attachmentId,
+            @CurrentUser UserPrincipal principal) {
+        Resource resource = ticketService.downloadAttachment(uuid, attachmentId, principal);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + resource.getFilename() + "\"")
