@@ -16,9 +16,19 @@ import java.util.UUID;
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     @Query("SELECT COUNT(b) > 0 FROM Booking b WHERE b.resource.id = :resourceId " +
-            "AND b.status IN ('PENDING', 'APPROVED') " +
+            "AND b.status IN (com.smartcampusopshub.server.booking.enums.BookingStatus.PENDING, " +
+            "com.smartcampusopshub.server.booking.enums.BookingStatus.APPROVED) " +
             "AND b.startTime < :endTime AND b.endTime > :startTime")
     boolean existsConflictingBooking(@Param("resourceId") UUID resourceId,
+            @Param("startTime") LocalDateTime startTime,
+            @Param("endTime") LocalDateTime endTime);
+
+    @Query("SELECT COUNT(b) > 0 FROM Booking b WHERE b.resource.id = :resourceId " +
+            "AND b.id <> :excludeBookingId " +
+            "AND b.status = com.smartcampusopshub.server.booking.enums.BookingStatus.APPROVED " +
+            "AND b.startTime < :endTime AND b.endTime > :startTime")
+    boolean existsApprovedConflictingBookingExcluding(@Param("resourceId") UUID resourceId,
+            @Param("excludeBookingId") UUID excludeBookingId,
             @Param("startTime") LocalDateTime startTime,
             @Param("endTime") LocalDateTime endTime);
 

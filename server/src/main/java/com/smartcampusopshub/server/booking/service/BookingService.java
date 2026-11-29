@@ -144,10 +144,10 @@ public class BookingService {
             throw new BadRequestException("Rejection reason is required when rejecting a booking");
         }
 
-        // Re-check conflict if approving
+        // Re-check conflict if approving (excluding this booking itself)
         if (newStatus == BookingStatus.APPROVED) {
-            boolean hasConflict = bookingRepository.existsConflictingBooking(
-                    booking.getResource().getId(), booking.getStartTime(), booking.getEndTime());
+            boolean hasConflict = bookingRepository.existsApprovedConflictingBookingExcluding(
+                    booking.getResource().getId(), booking.getId(), booking.getStartTime(), booking.getEndTime());
             if (hasConflict) {
                 throw new ConflictException(
                         "The resource is already booked for the specified time range. Cannot approve.");
