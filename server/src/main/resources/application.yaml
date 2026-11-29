@@ -49,6 +49,10 @@ app:
     expiration-ms: 86400000
   file:
     upload-dir: ./uploads
+  seed:
+    admin:
+      email: ${SEED_ADMIN_EMAIL:admin@campus.edu}
+      password: ${SEED_ADMIN_PASSWORD:}
 
 server:
   port: 8080
