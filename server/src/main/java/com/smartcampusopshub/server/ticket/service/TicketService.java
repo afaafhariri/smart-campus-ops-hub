@@ -288,7 +288,15 @@ public class TicketService {
         return attachmentMapper.toDto(attachment);
     }
 
-    public Resource downloadAttachment(UUID ticketId, UUID attachmentId) {
+    @Transactional(readOnly = true)
+    public Resource downloadAttachment(UUID ticketId, UUID attachmentId, UserPrincipal principal) {
+        Ticket ticket = ticketRepository.findById(ticketId)
+                .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
+
+        if (principal.getRole() == Role.USER && !ticket.getReporter().getId().equals(principal.getId())) {
+            throw new AccessDeniedException("You can only download attachments from your own tickets");
+        }
+
         TicketAttachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attachment", "id", attachmentId));
 
