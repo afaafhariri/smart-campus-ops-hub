@@ -172,7 +172,7 @@ public class TicketService {
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
         // Only reporter or admin can update
-        if (principal.getRole() == Role.USER && !ticket.getReporter().getId().equals(principal.getId())) {
+        if (principal.getRole() != Role.ADMIN && !ticket.getReporter().getId().equals(principal.getId())) {
             throw new AccessDeniedException("You can only update your own tickets");
         }
 
@@ -273,9 +273,14 @@ public class TicketService {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
-        // Check ownership
-        if (principal.getRole() == Role.USER && !ticket.getReporter().getId().equals(principal.getId())) {
-            throw new AccessDeniedException("You can only add attachments to your own tickets");
+        // Only admin, reporter, or the assigned technician can add attachments
+        boolean isAdmin = principal.getRole() == Role.ADMIN;
+        boolean isReporter = ticket.getReporter().getId().equals(principal.getId());
+        boolean isAssignedTechnician = principal.getRole() == Role.TECHNICIAN
+                && ticket.getAssignee() != null
+                && ticket.getAssignee().getId().equals(principal.getId());
+        if (!isAdmin && !isReporter && !isAssignedTechnician) {
+            throw new AccessDeniedException("You do not have permission to add attachments to this ticket");
         }
 
         // Check max attachments

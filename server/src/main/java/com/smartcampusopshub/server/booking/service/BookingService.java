@@ -92,8 +92,8 @@ public class BookingService {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
 
         UUID userId = null;
-        if (principal.getRole() == Role.USER) {
-            userId = principal.getId(); // Users only see their own
+        if (principal.getRole() != Role.ADMIN) {
+            userId = principal.getId(); // Non-admins only see their own bookings
         }
 
         BookingStatus bookingStatus = status != null ? BookingStatus.valueOf(status) : null;
@@ -118,7 +118,7 @@ public class BookingService {
         Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", "id", id));
 
-        if (principal.getRole() == Role.USER && !booking.getUser().getId().equals(principal.getId())) {
+        if (principal.getRole() != Role.ADMIN && !booking.getUser().getId().equals(principal.getId())) {
             throw new AccessDeniedException("You can only view your own bookings");
         }
 
@@ -174,7 +174,7 @@ public class BookingService {
         Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking", "id", id));
 
-        if (principal.getRole() == Role.USER && !booking.getUser().getId().equals(principal.getId())) {
+        if (principal.getRole() != Role.ADMIN && !booking.getUser().getId().equals(principal.getId())) {
             throw new AccessDeniedException("You can only cancel your own bookings");
         }
 
