@@ -18,6 +18,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -94,21 +95,7 @@ public class NotificationService {
 
     @Transactional
     public void markAllAsRead(UserPrincipal principal) {
-        // Optimized way: use @Modifying query in repository or fetch and update
-        // For simplicity with JpaRepository here:
-        int pageSize = 100;
-        int page = 0;
-        Page<Notification> unreadPage;
-
-        do {
-            unreadPage = notificationRepository.findByUserIdAndReadOrderByCreatedAtDesc(
-                    principal.getId(), false, PageRequest.of(page, pageSize));
-
-            unreadPage.getContent().forEach(n -> n.setRead(true));
-            notificationRepository.saveAll(unreadPage.getContent());
-            page++;
-        } while (unreadPage.hasNext());
-
-        log.info("Marked all notifications as read for user {}", principal.getEmail());
+        int updatedCount = notificationRepository.markAllAsReadByUserId(principal.getId(), LocalDateTime.now());
+        log.info("Marked {} notifications as read for user {}", updatedCount, principal.getEmail());
     }
 }
