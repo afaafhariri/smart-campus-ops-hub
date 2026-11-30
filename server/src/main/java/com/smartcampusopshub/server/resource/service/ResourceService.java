@@ -2,9 +2,13 @@ package com.smartcampusopshub.server.resource.service;
 
 import com.smartcampusopshub.server.auth.enums.Role;
 import com.smartcampusopshub.server.auth.security.UserPrincipal;
+import com.smartcampusopshub.server.booking.repository.BookingRepository;
 import com.smartcampusopshub.server.common.dto.PagedResponse;
 import com.smartcampusopshub.server.common.exception.AccessDeniedException;
+import com.smartcampusopshub.server.common.exception.BadRequestException;
+import com.smartcampusopshub.server.common.exception.ConflictException;
 import com.smartcampusopshub.server.common.exception.ResourceNotFoundException;
+import com.smartcampusopshub.server.common.util.PaginationUtil;
 import com.smartcampusopshub.server.resource.dto.CreateResourceRequestDto;
 import com.smartcampusopshub.server.resource.dto.ResourceResponseDto;
 import com.smartcampusopshub.server.resource.dto.UpdateResourceRequestDto;
@@ -13,10 +17,10 @@ import com.smartcampusopshub.server.resource.enums.ResourceStatus;
 import com.smartcampusopshub.server.resource.enums.ResourceType;
 import com.smartcampusopshub.server.resource.mapper.BookableResourceMapper;
 import com.smartcampusopshub.server.resource.repository.BookableResourceRepository;
+import com.smartcampusopshub.server.resource.util.AvailabilityWindowUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -32,6 +36,7 @@ import java.util.stream.Collectors;
 public class ResourceService {
 
     private final BookableResourceRepository resourceRepository;
+    private final BookingRepository bookingRepository;
     private final BookableResourceMapper resourceMapper;
 
     @Transactional
@@ -39,6 +44,9 @@ public class ResourceService {
         if (principal.getRole() != Role.ADMIN) {
             throw new AccessDeniedException("Only admins can create resources");
         }
+
+        parseResourceType(request.getType());
+        AvailabilityWindowUtil.validateFormat(request.getAvailabilityWindows());
 
         BookableResource resource = resourceMapper.toEntity(request);
         resource = resourceRepository.save(resource);
@@ -56,8 +64,8 @@ public class ResourceService {
     public PagedResponse<ResourceResponseDto> getResources(
             String type, Integer minCapacity, String location, int page, int size) {
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "name"));
-        ResourceType resourceType = type != null ? ResourceType.valueOf(type) : null;
+        Pageable pageable = PaginationUtil.createPageRequest(page, size, Sort.by(Sort.Direction.ASC, "name"));
+        ResourceType resourceType = type != null ? parseResourceType(type) : null;
 
         Page<BookableResource> resourcePage = resourceRepository.findWithFilters(
                 resourceType, minCapacity, location, pageable);
@@ -86,17 +94,19 @@ public class ResourceService {
                 .orElseThrow(() -> new ResourceNotFoundException("BookableResource", "id", id));
 
         if (request.getName() != null)
-            resource.setName(request.getName());
+            resource.setName(request.getName().trim());
         if (request.getType() != null)
-            resource.setType(ResourceType.valueOf(request.getType()));
+            resource.setType(parseResourceType(request.getType()));
         if (request.getCapacity() != null)
             resource.setCapacity(request.getCapacity());
         if (request.getLocation() != null)
-            resource.setLocation(request.getLocation());
-        if (request.getAvailabilityWindows() != null)
+            resource.setLocation(request.getLocation().trim());
+        if (request.getAvailabilityWindows() != null) {
+            AvailabilityWindowUtil.validateFormat(request.getAvailabilityWindows());
             resource.setAvailabilityWindows(request.getAvailabilityWindows());
+        }
         if (request.getStatus() != null)
-            resource.setStatus(ResourceStatus.valueOf(request.getStatus()));
+            resource.setStatus(parseResourceStatus(request.getStatus()));
 
         resource = resourceRepository.save(resource);
         log.info("Resource updated: id={}", resource.getId());
@@ -110,11 +120,31 @@ public class ResourceService {
             throw new AccessDeniedException("Only admins can delete resources");
         }
 
-        if (!resourceRepository.existsById(id)) {
-            throw new ResourceNotFoundException("BookableResource", "id", id);
+        BookableResource resource = resourceRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("BookableResource", "id", id));
+
+        if (bookingRepository.existsByResourceId(id)) {
+            throw new ConflictException(
+                    "Cannot delete resource with existing bookings. Mark it OUT_OF_SERVICE instead.");
         }
 
-        resourceRepository.deleteById(id);
+        resourceRepository.delete(resource);
         log.info("Resource deleted: id={}", id);
+    }
+
+    private ResourceType parseResourceType(String value) {
+        try {
+            return ResourceType.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid resource type: " + value);
+        }
+    }
+
+    private ResourceStatus parseResourceStatus(String value) {
+        try {
+            return ResourceStatus.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid resource status: " + value);
+        }
     }
 }

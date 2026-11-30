@@ -7,6 +7,7 @@ import com.smartcampusopshub.server.auth.security.UserPrincipal;
 import com.smartcampusopshub.server.common.dto.PagedResponse;
 import com.smartcampusopshub.server.common.exception.AccessDeniedException;
 import com.smartcampusopshub.server.common.exception.ResourceNotFoundException;
+import com.smartcampusopshub.server.common.util.PaginationUtil;
 import com.smartcampusopshub.server.ticket.dto.CommentResponseDto;
 import com.smartcampusopshub.server.ticket.dto.CreateCommentRequestDto;
 import com.smartcampusopshub.server.ticket.dto.UpdateCommentRequestDto;
@@ -18,7 +19,6 @@ import com.smartcampusopshub.server.ticket.repository.TicketRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -129,7 +129,7 @@ public class TicketCommentService {
             throw new AccessDeniedException("You can only view comments on your own tickets");
         }
 
-        Pageable pageable = PageRequest.of(page, size);
+        Pageable pageable = PaginationUtil.createPageRequest(page, size);
         Page<TicketComment> commentPage = commentRepository.findByTicketIdOrderByCreatedAtAsc(ticketId, pageable);
 
         List<CommentResponseDto> content = commentPage.getContent().stream()

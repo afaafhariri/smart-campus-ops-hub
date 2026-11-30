@@ -16,20 +16,20 @@ import com.smartcampusopshub.server.common.exception.AccessDeniedException;
 import com.smartcampusopshub.server.common.exception.BadRequestException;
 import com.smartcampusopshub.server.common.exception.ConflictException;
 import com.smartcampusopshub.server.common.exception.ResourceNotFoundException;
+import com.smartcampusopshub.server.common.util.PaginationUtil;
+import com.smartcampusopshub.server.notification.enums.NotificationType;
+import com.smartcampusopshub.server.notification.service.NotificationService;
 import com.smartcampusopshub.server.resource.entity.BookableResource;
 import com.smartcampusopshub.server.resource.enums.ResourceStatus;
 import com.smartcampusopshub.server.resource.repository.BookableResourceRepository;
+import com.smartcampusopshub.server.resource.util.AvailabilityWindowUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import com.smartcampusopshub.server.notification.service.NotificationService;
-import com.smartcampusopshub.server.notification.enums.NotificationType;
 
 import java.util.List;
 import java.util.UUID;
@@ -53,11 +53,30 @@ public class BookingService {
             throw new BadRequestException("Start time must be before end time");
         }
 
-        BookableResource resource = resourceRepository.findById(request.getResourceId())
+        // Acquire pessimistic write lock on the resource to prevent double-booking race conditions
+        BookableResource resource = resourceRepository.findByIdForUpdate(request.getResourceId())
                 .orElseThrow(() -> new ResourceNotFoundException("BookableResource", "id", request.getResourceId()));
 
         if (resource.getStatus() != ResourceStatus.ACTIVE) {
             throw new BadRequestException("Cannot book an out-of-service resource");
+        }
+
+        if (request.getExpectedAttendees() != null) {
+            if (request.getExpectedAttendees() < 1) {
+                throw new BadRequestException("Expected attendees must be at least 1");
+            }
+            if (request.getExpectedAttendees() > resource.getCapacity()) {
+                throw new BadRequestException(String.format(
+                        "Expected attendees (%d) exceeds resource capacity (%d)",
+                        request.getExpectedAttendees(), resource.getCapacity()));
+            }
+        }
+
+        if (!AvailabilityWindowUtil.isWithinAvailabilityWindows(
+                resource.getAvailabilityWindows(), request.getStartTime(), request.getEndTime())) {
+            throw new BadRequestException(
+                    "Booking time must fall within resource availability windows: "
+                            + resource.getAvailabilityWindows());
         }
 
         User user = userRepository.findById(principal.getId())
@@ -89,14 +108,14 @@ public class BookingService {
     public PagedResponse<BookingResponseDto> getBookings(
             UUID resourceId, String status, int page, int size, UserPrincipal principal) {
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PaginationUtil.createPageRequest(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
 
         UUID userId = null;
         if (principal.getRole() != Role.ADMIN) {
             userId = principal.getId(); // Non-admins only see their own bookings
         }
 
-        BookingStatus bookingStatus = status != null ? BookingStatus.valueOf(status) : null;
+        BookingStatus bookingStatus = status != null ? parseBookingStatus(status) : null;
 
         Page<Booking> bookingPage = bookingRepository.findWithFilters(userId, bookingStatus, resourceId, pageable);
 
@@ -138,16 +157,23 @@ public class BookingService {
             throw new BadRequestException("Can only review PENDING bookings");
         }
 
-        BookingStatus newStatus = BookingStatus.valueOf(request.getStatus());
+        BookingStatus newStatus = parseBookingStatus(request.getStatus());
+        if (newStatus != BookingStatus.APPROVED && newStatus != BookingStatus.REJECTED) {
+            throw new BadRequestException("Review status must be APPROVED or REJECTED");
+        }
+
         if (newStatus == BookingStatus.REJECTED
                 && (request.getRejectionReason() == null || request.getRejectionReason().isBlank())) {
             throw new BadRequestException("Rejection reason is required when rejecting a booking");
         }
 
-        // Re-check conflict if approving (excluding this booking itself)
+        // Lock resource row and re-check conflict if approving (excluding this booking itself)
         if (newStatus == BookingStatus.APPROVED) {
+            UUID resourceId = booking.getResource().getId();
+            resourceRepository.findByIdForUpdate(resourceId)
+                    .orElseThrow(() -> new ResourceNotFoundException("BookableResource", "id", resourceId));
             boolean hasConflict = bookingRepository.existsApprovedConflictingBookingExcluding(
-                    booking.getResource().getId(), booking.getId(), booking.getStartTime(), booking.getEndTime());
+                    resourceId, booking.getId(), booking.getStartTime(), booking.getEndTime());
             if (hasConflict) {
                 throw new ConflictException(
                         "The resource is already booked for the specified time range. Cannot approve.");
@@ -187,5 +213,13 @@ public class BookingService {
         log.info("Booking cancelled: id={}", id);
 
         return bookingMapper.toDto(booking);
+    }
+
+    private BookingStatus parseBookingStatus(String value) {
+        try {
+            return BookingStatus.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid booking status: " + value);
+        }
     }
 }

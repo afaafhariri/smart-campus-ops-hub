@@ -6,6 +6,7 @@ import com.smartcampusopshub.server.common.dto.ApiResponse;
 import com.smartcampusopshub.server.common.dto.PagedResponse;
 import com.smartcampusopshub.server.ticket.dto.AssignTicketRequestDto;
 import com.smartcampusopshub.server.ticket.dto.CreateTicketRequestDto;
+import com.smartcampusopshub.server.ticket.dto.DownloadedAttachment;
 import com.smartcampusopshub.server.ticket.dto.TicketAttachmentResponseDto;
 import com.smartcampusopshub.server.ticket.dto.TicketResponseDto;
 import com.smartcampusopshub.server.ticket.dto.TicketSummaryResponseDto;
@@ -16,8 +17,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
@@ -122,10 +126,20 @@ public class TicketController {
             @PathVariable UUID uuid,
             @PathVariable UUID attachmentId,
             @CurrentUser UserPrincipal principal) {
-        Resource resource = ticketService.downloadAttachment(uuid, attachmentId, principal);
+        DownloadedAttachment downloaded = ticketService.downloadAttachment(uuid, attachmentId, principal);
+        MediaType mediaType;
+        try {
+            mediaType = MediaType.parseMediaType(downloaded.contentType());
+        } catch (InvalidMediaTypeException e) {
+            mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        ContentDisposition contentDisposition = ContentDisposition.attachment()
+                .filename(downloaded.fileName(), StandardCharsets.UTF_8)
+                .build();
         return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + resource.getFilename() + "\"")
-                .body(resource);
+                .contentType(mediaType)
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(downloaded.resource());
     }
 }
