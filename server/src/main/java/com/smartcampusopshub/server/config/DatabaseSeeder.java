@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Locale;
+
 @Component
 @Profile({"dev", "local"})
 @RequiredArgsConstructor
@@ -37,17 +39,18 @@ public class DatabaseSeeder implements CommandLineRunner {
             return;
         }
 
-        if (!userRepository.existsByEmail(adminEmail)) {
+        String normalizedEmail = adminEmail.trim().toLowerCase(Locale.ROOT);
+        if (!userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             log.info("Creating default admin user...");
             User admin = User.builder()
                     .name("System Administrator")
-                    .email(adminEmail)
+                    .email(normalizedEmail)
                     .password(passwordEncoder.encode(adminPassword))
                     .provider(AuthProvider.LOCAL)
                     .role(Role.ADMIN)
                     .build();
             userRepository.save(admin);
-            log.info("Default admin user created successfully with email '{}'", adminEmail);
+            log.info("Default admin user created successfully with email '{}'", normalizedEmail);
         }
     }
 }

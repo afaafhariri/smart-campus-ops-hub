@@ -181,6 +181,10 @@ public class TicketService {
             throw new AccessDeniedException("You can only update your own tickets");
         }
 
+        if (ticket.getStatus() == TicketStatus.CLOSED || ticket.getStatus() == TicketStatus.REJECTED) {
+            throw new BadRequestException("Cannot update a " + ticket.getStatus() + " ticket");
+        }
+
         if (request.getTitle() != null)
             ticket.setTitle(request.getTitle());
         if (request.getDescription() != null)
@@ -207,20 +211,20 @@ public class TicketService {
         TicketStatus newStatus = parseTicketStatus(request.getStatus());
         TicketStatus currentStatus = ticket.getStatus();
 
+        // Check authorization BEFORE validating transitions so unauthorized users cannot probe ticket status
+        if (principal.getRole() == Role.USER) {
+            if (!ticket.getReporter().getId().equals(principal.getId())
+                    || newStatus != TicketStatus.CLOSED
+                    || currentStatus != TicketStatus.RESOLVED) {
+                throw new AccessDeniedException("Users can only close their own resolved tickets");
+            }
+        }
+
         // Validate transition
         Set<TicketStatus> allowedTransitions = VALID_TRANSITIONS.get(currentStatus);
         if (allowedTransitions == null || !allowedTransitions.contains(newStatus)) {
             throw new BadRequestException(
                     String.format("Invalid status transition from %s to %s", currentStatus, newStatus));
-        }
-
-        // Only ADMIN or TECHNICIAN can change status (except USER can close their own
-        // resolved tickets)
-        if (principal.getRole() == Role.USER) {
-            if (!(currentStatus == TicketStatus.RESOLVED && newStatus == TicketStatus.CLOSED
-                    && ticket.getReporter().getId().equals(principal.getId()))) {
-                throw new AccessDeniedException("Users can only close their own resolved tickets");
-            }
         }
 
         // Handle REJECTED status — reason required
@@ -235,6 +239,12 @@ public class TicketService {
         if (newStatus == TicketStatus.RESOLVED) {
             ticket.setResolutionNotes(request.getResolutionNotes());
             ticket.setResolvedAt(LocalDateTime.now());
+        }
+
+        // Clear stale resolution metadata when reopening a RESOLVED ticket
+        if (currentStatus == TicketStatus.RESOLVED && newStatus == TicketStatus.IN_PROGRESS) {
+            ticket.setResolvedAt(null);
+            ticket.setResolutionNotes(null);
         }
 
         // Track first response (when moving from OPEN to IN_PROGRESS)
@@ -263,8 +273,16 @@ public class TicketService {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
+        if (ticket.getStatus() == TicketStatus.CLOSED || ticket.getStatus() == TicketStatus.REJECTED) {
+            throw new BadRequestException("Cannot assign a " + ticket.getStatus() + " ticket");
+        }
+
         User assignee = userRepository.findById(request.getAssigneeId())
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", request.getAssigneeId()));
+
+        if (assignee.getRole() == Role.USER) {
+            throw new BadRequestException("Tickets can only be assigned to TECHNICIAN or ADMIN users");
+        }
 
         ticket.setAssignee(assignee);
         ticket = ticketRepository.save(ticket);

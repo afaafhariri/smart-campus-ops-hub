@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Locale;
 import java.util.Optional;
 
 @Slf4j
@@ -46,11 +47,11 @@ public class OAuth2UserProvisioningService {
             throw oauth2Error("missing_subject", "User identifier was not provided by OAuth2 provider");
         }
 
-        String normalizedEmail = email.trim();
+        String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         String trimmedProviderId = providerId.trim();
         String resolvedName = resolveDisplayName(name, givenName, familyName, normalizedEmail);
 
-        Optional<User> existingUserOpt = userRepository.findByEmail(normalizedEmail);
+        Optional<User> existingUserOpt = userRepository.findByEmailIgnoreCase(normalizedEmail);
         if (existingUserOpt.isPresent()) {
             User existingUser = existingUserOpt.get();
 

@@ -31,6 +31,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -206,6 +207,10 @@ public class BookingService {
 
         if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.REJECTED) {
             throw new BadRequestException("Booking is already " + booking.getStatus());
+        }
+
+        if (!booking.getEndTime().isAfter(LocalDateTime.now())) {
+            throw new BadRequestException("Cannot cancel a booking that has already ended");
         }
 
         booking.setStatus(BookingStatus.CANCELLED);

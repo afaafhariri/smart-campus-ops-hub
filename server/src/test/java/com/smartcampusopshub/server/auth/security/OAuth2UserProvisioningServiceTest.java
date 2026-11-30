@@ -32,7 +32,8 @@ class OAuth2UserProvisioningServiceTest {
                 UserRepository.class.getClassLoader(),
                 new Class<?>[] { UserRepository.class },
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "findByEmail" -> Optional.ofNullable(usersByEmail.get((String) args[0]));
+                    case "findByEmail", "findByEmailIgnoreCase" ->
+                            Optional.ofNullable(usersByEmail.get(((String) args[0]).toLowerCase()));
                     case "save" -> {
                         saveCalls++;
                         User u = (User) args[0];

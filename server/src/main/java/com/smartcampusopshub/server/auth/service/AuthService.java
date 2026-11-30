@@ -24,6 +24,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -37,13 +39,15 @@ public class AuthService {
 
     @Transactional
     public AuthResponseDto signup(SignupRequestDto request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new ConflictException("Email is already registered: " + request.getEmail());
+        String normalizedEmail = normalizeEmail(request.getEmail());
+
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            throw new ConflictException("Email is already registered: " + normalizedEmail);
         }
 
         User user = User.builder()
-                .name(request.getName())
-                .email(request.getEmail())
+                .name(request.getName().trim())
+                .email(normalizedEmail)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .provider(AuthProvider.LOCAL)
                 .role(Role.USER)
@@ -62,9 +66,10 @@ public class AuthService {
     }
 
     public AuthResponseDto login(LoginRequestDto request) {
+        String normalizedEmail = normalizeEmail(request.getEmail());
         try {
             Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword()));
+                    new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword()));
 
             UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
             String token = jwtTokenProvider.generateToken(principal.getId(), principal.getEmail(),
@@ -89,5 +94,9 @@ public class AuthService {
         User user = userRepository.findById(principal.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", principal.getId()));
         return userMapper.toDto(user);
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }
