@@ -32,6 +32,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             @Param("startTime") LocalDateTime startTime,
             @Param("endTime") LocalDateTime endTime);
 
+    boolean existsByResourceId(UUID resourceId);
+
     @Query("SELECT b FROM Booking b WHERE " +
             "(:userId IS NULL OR b.user.id = :userId) AND " +
             "(:status IS NULL OR b.status = :status) AND " +

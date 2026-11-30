@@ -1,8 +1,10 @@
 package com.smartcampusopshub.server.booking.dto;
 
 import jakarta.validation.constraints.FutureOrPresent;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -23,7 +25,9 @@ public class CreateBookingRequestDto {
     private LocalDateTime endTime;
 
     @NotBlank(message = "Purpose is required")
+    @Size(max = 255, message = "Purpose must not exceed 255 characters")
     private String purpose;
 
+    @Min(value = 1, message = "Expected attendees must be at least 1")
     private Integer expectedAttendees;
 }

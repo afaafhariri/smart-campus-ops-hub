@@ -5,6 +5,7 @@ import com.smartcampusopshub.server.auth.security.UserPrincipal;
 import com.smartcampusopshub.server.common.dto.PagedResponse;
 import com.smartcampusopshub.server.common.exception.AccessDeniedException;
 import com.smartcampusopshub.server.common.exception.ResourceNotFoundException;
+import com.smartcampusopshub.server.common.util.PaginationUtil;
 import com.smartcampusopshub.server.notification.dto.NotificationResponseDto;
 import com.smartcampusopshub.server.notification.entity.Notification;
 import com.smartcampusopshub.server.notification.enums.NotificationType;
@@ -13,7 +14,6 @@ import com.smartcampusopshub.server.notification.repository.NotificationReposito
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,7 +49,7 @@ public class NotificationService {
     public PagedResponse<NotificationResponseDto> getUserNotifications(
             UserPrincipal principal, Boolean unreadOnly, int page, int size) {
 
-        Pageable pageable = PageRequest.of(page, size);
+        Pageable pageable = PaginationUtil.createPageRequest(page, size);
         Page<Notification> notificationPage;
 
         if (Boolean.TRUE.equals(unreadOnly)) {

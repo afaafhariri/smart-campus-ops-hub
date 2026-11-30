@@ -8,8 +8,10 @@ import com.smartcampusopshub.server.common.dto.PagedResponse;
 import com.smartcampusopshub.server.common.exception.AccessDeniedException;
 import com.smartcampusopshub.server.common.exception.BadRequestException;
 import com.smartcampusopshub.server.common.exception.ResourceNotFoundException;
+import com.smartcampusopshub.server.common.util.PaginationUtil;
 import com.smartcampusopshub.server.ticket.dto.AssignTicketRequestDto;
 import com.smartcampusopshub.server.ticket.dto.CreateTicketRequestDto;
+import com.smartcampusopshub.server.ticket.dto.DownloadedAttachment;
 import com.smartcampusopshub.server.ticket.dto.TicketAttachmentResponseDto;
 import com.smartcampusopshub.server.ticket.dto.TicketResponseDto;
 import com.smartcampusopshub.server.ticket.dto.TicketSummaryResponseDto;
@@ -28,11 +30,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.smartcampusopshub.server.notification.service.NotificationService;
@@ -112,7 +117,7 @@ public class TicketService {
                 throw new BadRequestException("Maximum " + MAX_ATTACHMENTS + " attachments allowed per ticket");
             }
             for (MultipartFile file : files) {
-                if (!file.isEmpty()) {
+                if (file != null && !file.isEmpty()) {
                     saveAttachment(ticket, file);
                 }
             }
@@ -138,16 +143,16 @@ public class TicketService {
             UUID reporterId, UUID assigneeId,
             int page, int size, UserPrincipal principal) {
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PaginationUtil.createPageRequest(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
 
         // Regular users can only see their own tickets
         if (principal.getRole() == Role.USER) {
             reporterId = principal.getId();
         }
 
-        TicketStatus ticketStatus = status != null ? TicketStatus.valueOf(status) : null;
-        TicketPriority ticketPriority = priority != null ? TicketPriority.valueOf(priority) : null;
-        TicketCategory ticketCategory = category != null ? TicketCategory.valueOf(category) : null;
+        TicketStatus ticketStatus = status != null ? parseTicketStatus(status) : null;
+        TicketPriority ticketPriority = priority != null ? parseTicketPriority(priority) : null;
+        TicketCategory ticketCategory = category != null ? parseTicketCategory(category) : null;
 
         Page<Ticket> ticketPage = ticketRepository.findWithFilters(
                 ticketStatus, ticketPriority, ticketCategory, reporterId, assigneeId, pageable);
@@ -199,7 +204,7 @@ public class TicketService {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
-        TicketStatus newStatus = TicketStatus.valueOf(request.getStatus());
+        TicketStatus newStatus = parseTicketStatus(request.getStatus());
         TicketStatus currentStatus = ticket.getStatus();
 
         // Validate transition
@@ -270,6 +275,10 @@ public class TicketService {
 
     @Transactional
     public TicketAttachmentResponseDto addAttachment(UUID ticketId, MultipartFile file, UserPrincipal principal) {
+        if (file == null || file.isEmpty()) {
+            throw new BadRequestException("Attachment file must not be empty");
+        }
+
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
@@ -294,7 +303,7 @@ public class TicketService {
     }
 
     @Transactional(readOnly = true)
-    public Resource downloadAttachment(UUID ticketId, UUID attachmentId, UserPrincipal principal) {
+    public DownloadedAttachment downloadAttachment(UUID ticketId, UUID attachmentId, UserPrincipal principal) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
@@ -309,24 +318,81 @@ public class TicketService {
             throw new BadRequestException("Attachment does not belong to this ticket");
         }
 
-        return fileStorageService.loadFileAsResource(attachment.getFilePath());
+        Resource resource = fileStorageService.loadFileAsResource(attachment.getFilePath());
+        String downloadFileName = fileStorageService.sanitizeOriginalFileName(attachment.getFileName());
+        String contentType = StringUtils.hasText(attachment.getFileType())
+                ? attachment.getFileType()
+                : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+
+        return new DownloadedAttachment(resource, downloadFileName, contentType);
     }
 
     private TicketAttachment saveAttachment(Ticket ticket, MultipartFile file) {
+        String safeFileName = fileStorageService.sanitizeOriginalFileName(file.getOriginalFilename());
+        String rawContentType = file.getContentType();
+        String safeContentType = StringUtils.hasText(rawContentType)
+                ? (rawContentType.length() > 100 ? rawContentType.substring(0, 100) : rawContentType)
+                : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+
         String filePath = fileStorageService.storeFile(file, ticket.getId());
+        registerRollbackCleanup(filePath);
 
-        TicketAttachment attachment = TicketAttachment.builder()
-                .ticket(ticket)
-                .fileName(file.getOriginalFilename())
-                .filePath(filePath)
-                .fileType(file.getContentType())
-                .fileSize(file.getSize())
-                .build();
+        try {
+            TicketAttachment attachment = TicketAttachment.builder()
+                    .ticket(ticket)
+                    .fileName(safeFileName)
+                    .filePath(filePath)
+                    .fileType(safeContentType)
+                    .fileSize(file.getSize())
+                    .build();
 
-        attachment = attachmentRepository.save(attachment);
-        ticket.getAttachments().add(attachment);
-        log.info("Attachment saved: ticketId={}, fileName={}", ticket.getId(), file.getOriginalFilename());
+            attachment = attachmentRepository.save(attachment);
+            ticket.getAttachments().add(attachment);
+            log.info("Attachment saved: ticketId={}, fileName={}", ticket.getId(), safeFileName);
 
-        return attachment;
+            return attachment;
+        } catch (RuntimeException e) {
+            if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+                fileStorageService.deleteFile(filePath);
+            }
+            throw e;
+        }
+    }
+
+    private void registerRollbackCleanup(String filePath) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        fileStorageService.deleteFile(filePath);
+                    }
+                }
+            });
+        }
+    }
+
+    private TicketStatus parseTicketStatus(String value) {
+        try {
+            return TicketStatus.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid ticket status: " + value);
+        }
+    }
+
+    private TicketPriority parseTicketPriority(String value) {
+        try {
+            return TicketPriority.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid ticket priority: " + value);
+        }
+    }
+
+    private TicketCategory parseTicketCategory(String value) {
+        try {
+            return TicketCategory.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid ticket category: " + value);
+        }
     }
 }
